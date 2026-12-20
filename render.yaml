@@ -14,6 +14,8 @@ services:
         sync: false
       - key: MONGO_URI
         sync: false
+      - key: DEEPGRAM_API_KEY
+        sync: false
       - key: API_ID
         sync: false
       - key: API_HASH

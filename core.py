@@ -10,6 +10,7 @@ from ui import sc
 load_dotenv()
 env = os.environ
 TOKEN, GROQ = env["BOT_TOKEN"], env["GROQ_API_KEY"]
+DEEPGRAM = env.get("DEEPGRAM_API_KEY", "")  # optional backup
 OWNERS = {int(x) for x in env.get("ALLOWED_USERS", "").split(",") if x.strip()}
 MAX_BYTES = 40 * 1024 * 1024
 mongo = AsyncMongoClient(env["MONGO_URI"])["transcribe_bot"]
@@ -86,12 +87,35 @@ async def compress(src, out):
         if proc.returncode is None:
             proc.kill()
 
+GROQ_BLOCKED = 0.0  # time until which Groq's free limit is exhausted
+
+async def deepgram(blob, lang, status):
+    status.set("listening (backup server)")
+    for model in ("nova-3", "nova-2"):
+        r = await http.post(
+            "https://api.deepgram.com/v1/listen",
+            params={"model": model, "language": lang or ("multi" if model == "nova-3" else "hi"),
+                    "smart_format": "true", "punctuate": "true"},
+            headers={"Authorization": f"Token {DEEPGRAM}", "Content-Type": "application/octet-stream"},
+            content=blob)
+        if r.status_code == 402:
+            raise RuntimeError("deepgram credit finished")
+        if r.status_code != 400:  # 400 = model does not support this language, try the next
+            break
+    if r.is_error:
+        raise RuntimeError(f"deepgram error {r.status_code}: {r.text[:150]}")
+    return r.json()["results"]["channels"][0]["alternatives"][0]["transcript"].strip()
+
 async def groq(path, name, lang, status):
+    global GROQ_BLOCKED
     data = {"model": "whisper-large-v3", "temperature": "0", "response_format": "text"}
     if lang:
         data["language"] = lang
     blob, fails = Path(path).read_bytes(), 0
     while True:
+        if DEEPGRAM and time.time() < GROQ_BLOCKED:
+            with suppress(RuntimeError):
+                return await deepgram(blob, lang, status)
         status.set("listening to your audio")
         try:
             r = await http.post("https://api.groq.com/openai/v1/audio/transcriptions",
@@ -101,6 +125,10 @@ async def groq(path, name, lang, status):
             r = None
         if r is not None and r.status_code == 429:
             wait = int(float(r.headers.get("retry-after", 60))) + 1
+            GROQ_BLOCKED = time.time() + wait
+            if DEEPGRAM:
+                with suppress(RuntimeError):
+                    return await deepgram(blob, lang, status)
             if wait > 3600:
                 raise RuntimeError("daily free limit finished, try tomorrow")
             status.set(f"free limit reached, waiting {wait}s")
