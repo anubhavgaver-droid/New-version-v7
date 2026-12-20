@@ -47,7 +47,7 @@ async def api(method, files=None, **data):
 class Status:
     """One message showing the real current step, percent, speed and time."""
     def __init__(self, msg):
-        self.msg, self.job, self.head = msg, "", ""
+        self.msg, self.job, self.head, self.provider = msg, "", "", ""
         self.set("waiting in queue")
 
     def set(self, step, pct=None, speed=""):
@@ -90,7 +90,8 @@ async def compress(src, out):
 GROQ_BLOCKED = 0.0  # time until which Groq's free limit is exhausted
 
 async def deepgram(blob, lang, status):
-    status.set("listening (backup server)")
+    status.set("listening via deepgram")
+    status.provider = "deepgram"
     for model in ("nova-3", "nova-2"):
         r = await http.post(
             "https://api.deepgram.com/v1/listen",
@@ -116,7 +117,7 @@ async def groq(path, name, lang, status):
         if DEEPGRAM and time.time() < GROQ_BLOCKED:
             with suppress(RuntimeError):
                 return await deepgram(blob, lang, status)
-        status.set("listening to your audio")
+        status.set("listening via groq")
         try:
             r = await http.post("https://api.groq.com/openai/v1/audio/transcriptions",
                                 headers={"Authorization": f"Bearer {GROQ}"}, data=data,
@@ -142,6 +143,7 @@ async def groq(path, name, lang, status):
             continue
         if r.is_error:
             raise RuntimeError(f"groq error {r.status_code}: {r.text[:150]}")
+        status.provider = "groq"
         return r.text.strip()
 
 async def script(client, msg, uid, status):
