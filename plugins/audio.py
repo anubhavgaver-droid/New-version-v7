@@ -16,8 +16,17 @@ async def one(client, msg, status):
         with suppress(Exception):
             await msg.delete()
 
-def queue(client, msg):
-    start_job(msg.from_user.id, msg, "your file", lambda s: one(client, msg, s))
+async def queue(client, msg):
+    key = f"{msg.chat.id}:{msg.id}"  # remembered so a restart can be reported
+    await pending.replace_one({"_id": key}, {"_id": key, "uid": msg.from_user.id}, upsert=True)
+
+    async def work(status):
+        try:
+            await one(client, msg, status)
+        finally:
+            await pending.delete_one({"_id": key})
+
+    start_job(msg.from_user.id, msg, "your file", work)
 
 @Client.on_message((filters.voice | filters.audio | filters.video | filters.video_note | filters.document) & filters.incoming & allowed)
 async def media(client, msg):
@@ -25,7 +34,7 @@ async def media(client, msg):
         return
     items = BATCH.get(msg.from_user.id)
     if items is None:
-        return queue(client, msg)
+        return await queue(client, msg)
     if len(items) >= 10:
         return await msg.reply_text(sc("batch is full. send /done"))
     items.append(msg)
@@ -43,4 +52,4 @@ async def batch(client, msg):
     if not items:
         return await msg.reply_text(sc("no files. use /batch first"))
     for item in sorted(items, key=lambda m: m.id):
-        queue(client, item)
+        await queue(client, item)

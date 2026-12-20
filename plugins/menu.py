@@ -61,6 +61,7 @@ async def general(client, msg):
         for task in jobs:
             task.cancel()
         BATCH.pop(uid, None)
+        await pending.delete_many({"uid": uid})
         await asyncio.gather(*jobs, return_exceptions=True)
         out = f"successfully stopped {len(jobs)} jobs" if jobs else "nothing is running"
     await msg.reply_text(sc(out))

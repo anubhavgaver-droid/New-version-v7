@@ -6,6 +6,9 @@ from core import *
 LINK = re.compile(r"t\.me/(c/)?(\w+)/(?:\d+/)?(\d+)")
 ADMIN = ("creator", "administrator")
 
+def link(src, n):
+    return f"https://t.me/c/{src[4:]}/{n}" if src.startswith("-100") else f"https://t.me/{src[1:]}/{n}"
+
 def parse(link):
     private, chat, num = LINK.search(link).groups()
     return (f"-100{chat}" if private else f"@{chat}"), int(num)
@@ -42,7 +45,15 @@ async def cbatch(client, msg):
     except Exception as e:
         return await msg.reply_text(sc(f"no access. add bot as admin in both channels. {e}"))
 
+    await jobs.replace_one({"_id": uid}, {"_id": uid, "src": src, "b": b, "next": a}, upsert=True)
+
     async def work(status):
+        try:
+            await run(status)
+        finally:
+            await jobs.delete_one({"_id": uid})  # a killed process skips this, so a restart can report it
+
+    async def run(status):
         done = skipped = errors = 0
         for n, post in enumerate(range(a, b + 1), 1):
             status.job = f"channel {n}/{b - a + 1} (post {post}) | scripts {done}"
@@ -74,6 +85,7 @@ async def cbatch(client, msg):
                     with suppress(Exception):
                         await api("deleteMessage", chat_id=uid, message_id=copy["message_id"])
             await asyncio.sleep(2)
+            await jobs.update_one({"_id": uid}, {"$set": {"next": post + 1}})
         await msg.reply_text(sc(f"finished. scripts: {done}, skipped: {skipped}"))
 
     start_job(uid, msg, "channel job", work)
