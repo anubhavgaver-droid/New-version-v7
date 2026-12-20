@@ -15,6 +15,7 @@ DEEPGRAM = env.get("DEEPGRAM_API_KEY", "")  # optional backup
 OWNERS = {int(x) for x in env.get("ALLOWED_USERS", "").split(",") if x.strip()}
 MAX_BYTES = 40 * 1024 * 1024
 mongo = AsyncMongoClient(env["MONGO_URI"])["transcribe_bot"]
+pending, jobs = mongo["pending"], mongo["jobs"]
 users, access = mongo["users"], mongo["access"]
 ADDED = set()
 SLOTS = asyncio.Semaphore(2)  # files processed at once (free server)
