@@ -5,6 +5,7 @@ import httpx, imageio_ffmpeg
 from dotenv import load_dotenv
 from pymongo import AsyncMongoClient
 from pyrogram import filters
+from pyrogram.errors import FloodWait
 from ui import sc
 
 load_dotenv()
@@ -146,6 +147,19 @@ async def groq(path, name, lang, status):
         status.provider = "groq"
         return r.text.strip()
 
+async def bot_download(file_id, dest, progress):
+    """Bot API download (20 MB max): no MTProto auth export, so no flood waits."""
+    info = await api("getFile", file_id=file_id)
+    done = 0
+    async with http.stream("GET", f"https://api.telegram.org/file/bot{TOKEN}/{info['file_path']}") as r:
+        r.raise_for_status()
+        with open(dest, "wb") as out:
+            async for chunk in r.aiter_bytes(262144):
+                out.write(chunk)
+                done += len(chunk)
+                await progress(done, info.get("file_size") or done)
+    return dest
+
 async def script(client, msg, uid, status):
     """Return (file name, transcript bytes) for a Telegram media message."""
     media = msg.voice or msg.audio or msg.video or msg.video_note or msg.document
@@ -164,7 +178,13 @@ async def script(client, msg, uid, status):
 
     with tempfile.TemporaryDirectory() as tmp:
         status.set("downloading", 0)
-        path = await client.download_media(msg, file_name=f"{tmp}/in{ext}", progress=progress)
+        try:
+            if (media.file_size or 0) <= 20 * 1024 * 1024:
+                path = await bot_download(media.file_id, f"{tmp}/in{ext}", progress)
+            else:
+                path = await client.download_media(msg, file_name=f"{tmp}/in{ext}", progress=progress)
+        except FloodWait as e:
+            raise RuntimeError(f"skip: telegram blocks big downloads for {e.value}s")
         if not path:
             raise RuntimeError("download failed, send again")
         if os.path.getsize(path) > 24 * 1024 * 1024 or ext not in (".flac", ".mp3", ".mp4", ".mpeg", ".mpga", ".m4a", ".ogg", ".wav", ".webm"):
