@@ -64,7 +64,7 @@ async def cbatch(client, msg):
             except Exception as e:
                 logging.warning("post %s: %s", post, e)
                 skipped += 1
-                if "not found" not in str(e):
+                if "not found" not in str(e) and not str(e).startswith("skip"):
                     errors += 1
                 if errors == 5 or "daily free limit" in str(e):
                     await msg.reply_text(sc(f"stopped at post {post}. reason: {e}"))
