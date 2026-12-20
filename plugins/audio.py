@@ -10,7 +10,7 @@ async def one(client, msg, status):
     status.set("sending your file")
     out = io.BytesIO(data)
     out.name = name
-    await msg.reply_document(out, caption=sc("your script is ready | by @kcxry"), quote=False)
+    await msg.reply_document(out, caption=sc(f"your script is ready | via {status.provider} | by @kcxry"), quote=False)
     await users.update_one({"_id": uid}, {"$inc": {"total": 1}}, upsert=True)
     if not (await get(uid)).get("keep"):
         with suppress(Exception):

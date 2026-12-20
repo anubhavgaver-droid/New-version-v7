@@ -55,7 +55,8 @@ async def cbatch(client, msg):
                     result = await script(client, await client.get_messages(uid, copy["message_id"]), uid, status)
                 if result:
                     status.set("posting script")
-                    await api("sendDocument", chat_id=target, files={"document": result})
+                    await api("sendDocument", chat_id=target, files={"document": result},
+                              caption=sc(f"via {status.provider}"))
                     done += 1
                 else:
                     skipped += 1
